@@ -3,60 +3,51 @@
 # dependencies = [
 #     "datasets",
 #     "pandas",
-#     "protobuf",
-#     "sentencepiece",
 #     "transformers",
+#     "sentencepiece",
+#     "protobuf",
 # ]
 # ///
-
-# S03 · Détecteur de phishing en français · Exploration des données
-# Lancer en LOCAL (lit les fichiers du repo) : tâche VS Code "Local : lancer un script"
-#   ou  .\local.ps1 -Script scripts\01_exploration.py
+#
+# =====================================================================================
+#  S03 · Détecteur de phishing · SCRIPT 01 : EXPLORATION
+#  Niveau d'aide : LÉGER
+# =====================================================================================
+#  OÙ : en LOCAL     .\local.ps1 -Script scripts\01_exploration.py
+#  (le dataset doit avoir été publié par le script 00)
+# =====================================================================================
 
 import os
-import pandas as pd
-pd.set_option("display.width", 200); pd.set_option("display.max_columns", 30); pd.set_option("display.max_colwidth", 80)
 
-# 01 · Exploration
-# Comprendre les données avant d'entraîner : répartition des classes, longueur des textes, exemples.
 
-# Config du groupe : lue dans projet.env (passée par job.ps1 / local.ps1)
-HF_ORG = os.environ.get("HF_ORG", "ynov")   # défini dans projet.env
-GROUPE = os.environ.get("GROUPE", "groupeA")       # défini dans projet.env
-MODEL_ID = f"{HF_ORG}/datalab-s03-detecteur-phishing-{GROUPE}"
+def verifier(condition, message_si_pas_bon, message_si_bon):
+    if not condition:
+        raise SystemExit(f"\n❌ PAS ENCORE BON : {message_si_pas_bon}\n")
+    print(f"✅ {message_si_bon}")
+
+
+HF_ORG = os.environ.get("HF_ORG", "ynov")
+GROUPE = os.environ.get("GROUPE", "groupeA")
 DATASET_ID = f"{HF_ORG}/datalab-s03-detecteur-phishing-dataset-{GROUPE}"
 CHECKPOINT = "distilbert/distilbert-base-multilingual-cased"
-MAXLEN = 256
 
-from datasets import load_dataset
-ds = load_dataset(DATASET_ID)   # publié par 00_dataset : train / validation / test, colonnes text + label
-LABELS = ['legitime', 'phishing']
-print(ds)
 
-# Répartition des classes
+# BLOC 1 · Charger votre dataset depuis le Hub, afficher sa structure
+ds = None  # TODO
+verifier(ds is not None, "Bloc 1 : charge DATASET_ID dans ds.", "Bloc 1 OK")
 
-import pandas as pd
-rep = pd.DataFrame({k: pd.Series(ds[k]["label"]).map(dict(enumerate(LABELS))).value_counts() for k in ds})
-print(rep)
+# BLOC 2 · Tableau croisé label x langue pour chaque split
+#   Question pour l'analyse : y a-t-il assez de phishing FR dans le test pour conclure quelque chose ?
+tableau = None  # TODO (piste : pandas.crosstab sur ds[split].to_pandas())
+verifier(tableau is not None, "Bloc 2 : construis le tableau croisé.", "Bloc 2 OK")
+print(tableau)
 
-# Longueur des textes (en tokens)
-# À comparer avec `MAXLEN` : au-delà, le texte est tronqué.
+# BLOC 3 · Longueur en tokens (tokenizer de CHECKPOINT) : quel MAXLEN choisir pour le script 02 ?
+MAXLEN_CONSEILLE = None  # TODO : une valeur qui couvre ~95 % des messages
+verifier(MAXLEN_CONSEILLE is not None, "Bloc 3 : choisis MAXLEN_CONSEILLE à partir des longueurs.", f"Bloc 3 : MAXLEN conseillé = {MAXLEN_CONSEILLE}")
 
-from transformers import AutoTokenizer
-tok = AutoTokenizer.from_pretrained(CHECKPOINT)
-n = [len(tok(x)["input_ids"]) for x in ds["train"].select(range(min(2000, len(ds["train"]))))["text"]]
-s = pd.Series(n)
-print(s.describe())
-print(f"{(s > MAXLEN).mean():.1%} des textes dépassent MAXLEN={MAXLEN}")
+# BLOC 4 · Lire 5 phishing et 5 légitimes FR : qu'est-ce qui les distingue ? (urgence, lien, argent...)
+#   Les messages légitimes "qui ressemblent" à du phishing (banque, livraison) seront les faux positifs.
+# TODO
 
-# Exemples par classe
-
-for c, name in enumerate(LABELS):
-    print(f"===== {name}")
-    for x in ds["train"].filter(lambda e: e["label"] == c).select(range(3))["text"]:
-        print("-", x[:300].replace("\n", " "))
-
-# Observations (→ `docs/analyse.md`)
-# - Équilibre des classes :
-# - Longueur des textes / troncature :
-# - Cas difficiles repérés :
+print("🎉 Note tes observations dans docs/analyse.md.")

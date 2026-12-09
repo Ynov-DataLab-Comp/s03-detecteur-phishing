@@ -5,83 +5,69 @@
 #     "datasets",
 #     "huggingface_hub",
 #     "numpy",
-#     "protobuf",
 #     "scikit-learn",
-#     "sentencepiece",
 #     "torch",
 #     "transformers",
+#     "sentencepiece",
+#     "protobuf",
 # ]
 # ///
-
-# S03 · Détecteur de phishing en français · Fine-tuning + publication du modèle
-# Lancer sur GPU Hugging Face : tâche VS Code "HF Job : lancer un script"
-#   ou  .\job.ps1 -Script scripts\02_training.py -Flavor t4-small
+#
+# =====================================================================================
+#  S03 · Détecteur de phishing · SCRIPT 02 : FINE-TUNING
+#  Niveau d'aide : LÉGER (c'est la même mécanique que S01 : reprends ton script S01 si besoin)
+# =====================================================================================
+#  OBJECTIF : F1 ≥ 0,85 sur le test, avec un RAPPEL élevé (rater un phishing coûte plus
+#  cher qu'une fausse alerte).
+#  OÙ : test rapide   .\local.ps1 -Script scripts\02_training.py -Rapide
+#       puis GPU      .\job.ps1 -Script scripts\02_training.py -Flavor t4-small
+#  DOC : https://huggingface.co/docs/transformers/tasks/sequence_classification
+# =====================================================================================
 
 import os
 
-# 02 · Fine-tuning
-# Fine-tuning de `distilbert/distilbert-base-multilingual-cased` avec le Trainer, puis publication sur le Hub.
 
-# Config du groupe : lue dans projet.env (passée par job.ps1 / local.ps1)
-HF_ORG = os.environ.get("HF_ORG", "ynov")   # défini dans projet.env
-GROUPE = os.environ.get("GROUPE", "groupeA")       # défini dans projet.env
+def verifier(condition, message_si_pas_bon, message_si_bon):
+    if not condition:
+        raise SystemExit(f"\n❌ PAS ENCORE BON : {message_si_pas_bon}\n")
+    print(f"✅ {message_si_bon}")
+
+
+HF_ORG = os.environ.get("HF_ORG", "ynov")
+GROUPE = os.environ.get("GROUPE", "groupeA")
+RESOURCE_GROUP_ID = os.environ.get("RESOURCE_GROUP_ID") or None
 MODEL_ID = f"{HF_ORG}/datalab-s03-detecteur-phishing-{GROUPE}"
 DATASET_ID = f"{HF_ORG}/datalab-s03-detecteur-phishing-dataset-{GROUPE}"
-CHECKPOINT = "distilbert/distilbert-base-multilingual-cased"
-MAXLEN = 256
+CHECKPOINT = "distilbert/distilbert-base-multilingual-cased"   # multilingue : lit l'anglais ET le français
+LABELS = ["legitime", "phishing"]
+MAXLEN = 256   # à remplacer par ton MAXLEN_CONSEILLE du script 01
+TEST_RAPIDE = os.environ.get("TEST_RAPIDE") == "1"
 
-# Création des repos dans le resource group Ynov du labo (sinon le Hub refuse l'écriture)
-from huggingface_hub import create_repo
-RESOURCE_GROUP_ID = os.environ.get("RESOURCE_GROUP_ID") or None
-def creer_repo(repo_id, repo_type="model"):
-    create_repo(repo_id, repo_type=repo_type, exist_ok=True, resource_group_id=RESOURCE_GROUP_ID)
-creer_repo(MODEL_ID)
+# BLOC 1 · Charger le dataset (en test rapide : 64 / 32 / 32 exemples)
+ds = None  # TODO
+verifier(ds is not None, "Bloc 1 : charge ds.", "Bloc 1 OK")
 
-from datasets import load_dataset
-ds = load_dataset(DATASET_ID)   # publié par 00_dataset : train / validation / test, colonnes text + label
-LABELS = ['legitime', 'phishing']
-print(ds)
+# BLOC 2 · Tokeniser (truncation à MAXLEN)
+ds_tok = None  # TODO
+verifier(ds_tok is not None and "input_ids" in ds_tok["train"].column_names, "Bloc 2 : tokenise ds.", "Bloc 2 OK")
 
-from transformers import AutoTokenizer, DataCollatorWithPadding
-tok = AutoTokenizer.from_pretrained(CHECKPOINT)
-ds_tok = ds.map(lambda b: tok(b["text"], truncation=True, max_length=MAXLEN), batched=True)
+# BLOC 3 · Modèle à 2 classes (id2label / label2id avec LABELS)
+model = None  # TODO
+verifier(model is not None, "Bloc 3 : charge le modèle.", "Bloc 3 OK")
 
-import numpy as np, torch
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
-from transformers import AutoModelForSequenceClassification, TrainingArguments, Trainer
+# BLOC 4 · Métriques : accuracy, f1, precision, recall (sklearn), et choisis bien la
+#          métrique qui désigne le "meilleur" modèle (le sujet insiste sur le rappel)
+calculer_metriques = None  # TODO
+verifier(callable(calculer_metriques), "Bloc 4 : écris la fonction calculer_metriques(p).", "Bloc 4 OK")
 
-model = AutoModelForSequenceClassification.from_pretrained(
-    CHECKPOINT, num_labels=len(LABELS),
-    id2label={i: l for i, l in enumerate(LABELS)}, label2id={l: i for i, l in enumerate(LABELS)})
+# BLOC 5 · Repo dans le resource group (DONNÉ), puis TrainingArguments + Trainer + train
+if not TEST_RAPIDE:
+    from huggingface_hub import create_repo
+    create_repo(MODEL_ID, exist_ok=True, resource_group_id=RESOURCE_GROUP_ID)
+trainer = None  # TODO
+verifier(trainer is not None and trainer.state.global_step > 0, "Bloc 5 : entraîne le modèle.", "Bloc 5 OK")
 
-def metrics(p):
-    y_pred, y = np.argmax(p.predictions, 1), p.label_ids
-    return {"accuracy": accuracy_score(y, y_pred),
-            "f1": f1_score(y, y_pred, average="binary"),
-            "precision": precision_score(y, y_pred, average="binary", zero_division=0),
-            "recall": recall_score(y, y_pred, average="binary", zero_division=0)}
-
-args = TrainingArguments(
-    output_dir="outputs", per_device_train_batch_size=16, per_device_eval_batch_size=64,
-    num_train_epochs=3, learning_rate=2e-5, weight_decay=0.01, warmup_ratio=0.1,
-    fp16=torch.cuda.is_available(), eval_strategy="epoch", save_strategy="epoch", save_total_limit=1,
-    load_best_model_at_end=True, metric_for_best_model="f1",
-    push_to_hub=True, hub_model_id=MODEL_ID, report_to="none")
-
-trainer = Trainer(model=model, args=args, train_dataset=ds_tok["train"], eval_dataset=ds_tok["validation"],
-                  processing_class=tok, data_collator=DataCollatorWithPadding(tok), compute_metrics=metrics)
-
-trainer.train()
-
-print(trainer.evaluate(ds_tok["test"], metric_key_prefix="test"))
-
-# Publication
-# Puis compléter la model card sur le Hub : usage prévu, données, résultats, **limites**.
-
-trainer.push_to_hub(finetuned_from=CHECKPOINT, tasks="text-classification", language="fr")
-print("https://huggingface.co/" + MODEL_ID)
-
-# Journal des essais
-# | Essai | epochs | lr | batch | MAXLEN | f1 val | f1 test | remarque |
-# |---|---|---|---|---|---|---|---|
-# | 1 | 3 | 2e-5 | 16 | | | | |
+# BLOC 6 · Évaluation sur le test (prefix "test"), affichage F1 / rappel, publication si pas TEST_RAPIDE
+resultats = None  # TODO
+verifier(resultats is not None and "test_f1" in resultats, 'Bloc 6 : évalue sur le test (metric_key_prefix="test").', "Bloc 6 OK")
+print(f"F1 test : {resultats['test_f1']:.3f} (objectif ≥ 0,85)")
