@@ -1,0 +1,5 @@
+text,label,source
+"Bonjour, votre colis est bloqué en entrepôt. Réglez 1,99 € de frais de livraison sous 24 h : [LIEN]",phishing,exemple_fictif
+"Votre compte [BANQUE] a été suspendu suite à une activité suspecte. Confirmez votre identité ici : [LIEN]",phishing,exemple_fictif
+"Salut, la réunion de projet est décalée à 14 h en salle B12. Pense à prendre le compte rendu.",legitime,exemple_fictif
+"Votre facture du mois est disponible dans votre espace client. Aucun paiement n'est demandé par mail.",legitime,exemple_fictif
