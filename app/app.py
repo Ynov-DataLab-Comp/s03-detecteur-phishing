@@ -1,7 +1,7 @@
 import gradio as gr
 from transformers import pipeline
 
-MODEL_ID = "datalab-comp-ynov/s03-detecteur-phishing-groupeA"  # à adapter
+MODEL_ID = "ynov/datalab-s03-detecteur-phishing-groupeA"  # à adapter
 SEUIL = 0.5  # à remplacer par le seuil choisi dans 03_evaluation
 clf = pipeline("text-classification", model=MODEL_ID, top_k=None, truncation=True)
 
